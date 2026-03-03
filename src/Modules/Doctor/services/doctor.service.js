@@ -13,43 +13,35 @@ import Recommendation from "../../../DB/models/recommendation.model.js";
  */
 export const getDashboardOverviewService = async (doctorId) => {
   try {
-    // Get doctor info for verification status
     const doctor = await User.findById(doctorId).select("status");
     if (!doctor) throw new Error("Doctor not found");
 
-    // Get all scans (doctor can review any patient's scans, not just assigned)
     const totalScans = await Scan.countDocuments();
-    
-    // New scans today
+
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
     const endOfDay = new Date();
     endOfDay.setHours(23, 59, 59, 999);
-    
+
     const newScansToday = await Scan.countDocuments({
       createdAt: { $gte: startOfDay, $lte: endOfDay },
     });
 
-    // High risk cases
     const highRiskCases = await Scan.countDocuments({ riskLevel: "high" });
 
-    // Total unique patients
     const uniquePatients = await Scan.distinct("patientId");
     const totalPatients = uniquePatients.length;
 
-    // Upcoming appointments count (approximation: pending recommendations)
     const upcomingAppointments = await Recommendation.countDocuments({
       status: "pending",
     });
 
-    // Weekly scan volume (last 7 days)
     const weeklyScans = await getWeeklyScanVolumeService();
-
-    // Risk distribution (for donut chart)
     const riskDistribution = await getRiskDistributionService();
-
-    // Patient growth (last 6 months)
     const patientGrowth = await getPatientGrowthService();
+
+    // ✅ ADD RECENT ACTIVITY
+    const recentActivity = await getActivityFeedService(5);
 
     return {
       stats: {
@@ -57,13 +49,17 @@ export const getDashboardOverviewService = async (doctorId) => {
         newScansToday,
         highRiskCases,
         upcomingAppointmentsCount: upcomingAppointments,
-        verificationStatus: doctor.status, // pending, approved, rejected
+        verificationStatus: doctor.status,
       },
+
       charts: {
         weeklyScans,
         riskDistribution,
         patientGrowth,
       },
+
+      // ✅ NEW SECTION
+      recentActivity,
     };
   } catch (error) {
     throw error;
@@ -340,18 +336,14 @@ export const getScanDetailsService = async (scanId) => {
 
     if (!scan) throw new Error("Scan not found");
 
-    // Normalize userAnswers: support Map, array entries, or plain object
+    // Normalize userAnswers
     let userAnswers = {};
     if (scan.userAnswers) {
       if (Array.isArray(scan.userAnswers)) {
-        try {
-          userAnswers = Object.fromEntries(scan.userAnswers);
-        } catch (e) {
-          userAnswers = {};
-        }
+        userAnswers = Object.fromEntries(scan.userAnswers);
       } else if (scan.userAnswers instanceof Map) {
         userAnswers = Object.fromEntries(scan.userAnswers);
-      } else if (typeof scan.userAnswers === 'object') {
+      } else if (typeof scan.userAnswers === "object") {
         userAnswers = scan.userAnswers;
       }
     }
@@ -359,11 +351,17 @@ export const getScanDetailsService = async (scanId) => {
     return {
       scanId: scan._id,
       patientInfo: scan.patientId,
-      imageUrl: scan.imageUrl,
+
+      // ✅ ADD THIS
+      images: scan.imageUrl ? [scan.imageUrl] : [],
+
       diagnosis: scan.aiResult?.diagnosis,
       riskLevel: scan.riskLevel,
       riskScore: scan.riskScore,
-      confidence: typeof scan.aiResult?.confidence === "number" ? Math.round(scan.aiResult.confidence * 10000) / 100 : null,
+      confidence:
+        typeof scan.aiResult?.confidence === "number"
+          ? Math.round(scan.aiResult.confidence * 10000) / 100
+          : null,
       lesionType: scan.lesionType || null,
       userAnswers,
       createdAt: scan.createdAt,

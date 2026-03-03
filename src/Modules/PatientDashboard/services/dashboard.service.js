@@ -5,6 +5,7 @@ import User from "../../../DB/models/users.model.js";
 import Conversation from "../../../DB/models/conversation.model.js";
 import axios from "axios";
 import FormData from "form-data";
+import fs from "fs";
 
 const FASTAPI_SERVICE_URL = process.env.FASTAPI_SERVICE_URL || "http://localhost:8000";
 
@@ -17,7 +18,7 @@ const callFastAPIPredictService = async (imageFile, userAnswers) => {
       const response = await axios.get(imageFile, { responseType: "stream" });
       formData.append("file", response.data, "scan-image.jpg");
     } else {
-      formData.append("file", imageFile.buffer, imageFile.originalname);
+      formData.append("file", fs.createReadStream(imageFile.path));
     }
 
     formData.append("localization", userAnswers?.localization || "tongue");
@@ -142,7 +143,9 @@ export const createScanService = async (patientId, scanData) => {
       patientId,
       riskLevel,
       scanType: "routine",
-      imageUrl: imageUrl || null,
+      imageUrl: imageFile
+  ? `/uploads/${imageFile.filename}`
+  : imageUrl,
       aiResult: {
         diagnosis: aiResult.mappedDiagnosis, // Use mapped diagnosis for internal storage
         cancerProbability: aiResult.cancerProbability,
@@ -209,19 +212,125 @@ export const createScanService = async (patientId, scanData) => {
 export const getScanHistoryService = async (patientId, page = 1, limit = 10) => {
   try {
     const skip = (page - 1) * limit;
-    const scansRaw = await Scan.find({ patientId }).sort({ createdAt: -1 }).skip(skip).limit(limit).lean();
-    const totalScans = await Scan.countDocuments({ patientId });
 
-    const scans = scansRaw.map((s) => ({
-      scanId: s._id,
-      riskLevel: s.riskLevel,
-      riskScore: typeof s.riskScore === "number" ? s.riskScore : (s.aiResult?.confidence ? Math.round(s.aiResult.confidence * 10000) / 100 : null),
-      confidence: typeof s.aiResult?.confidence === "number" ? Math.round(s.aiResult.confidence * 10000) / 100 : null,
-      createdAt: s.createdAt,
-    }));
+    const scansRaw = await Scan.find({ patientId })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const totalScans = scansRaw.length;
+
+    // =========================
+    // CALCULATIONS
+    // =========================
+
+    let totalRisk = 0;
+    let totalConfidence = 0;
+    let lowRiskScans = 0;
+
+    scansRaw.forEach((scan) => {
+      const riskScore =
+        typeof scan.riskScore === "number"
+          ? scan.riskScore
+          : scan.aiResult?.confidence
+          ? Math.round(scan.aiResult.confidence * 100)
+          : 0;
+
+      const confidence =
+        typeof scan.aiResult?.confidence === "number"
+          ? Math.round(scan.aiResult.confidence * 100)
+          : 0;
+
+      totalRisk += riskScore;
+      totalConfidence += confidence;
+
+      if (scan.riskLevel === "low") lowRiskScans++;
+    });
+
+    const avgRiskScore =
+      totalScans > 0 ? Math.round(totalRisk / totalScans) : 0;
+
+    const avgConfidence =
+      totalScans > 0 ? Math.round(totalConfidence / totalScans) : 0;
+
+    // =========================
+    // RISK TREND (Last 6 Months)
+    // =========================
+
+    const sixMonthsAgo = new Date();
+    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+
+    const riskTrend = scansRaw
+      .filter((scan) => new Date(scan.createdAt) >= sixMonthsAgo)
+      .map((scan) => ({
+        date: scan.createdAt,
+        riskScore:
+          typeof scan.riskScore === "number"
+            ? scan.riskScore
+            : scan.aiResult?.confidence
+            ? Math.round(scan.aiResult.confidence * 100)
+            : 0,
+      }))
+      .reverse(); // oldest → newest
+
+    // =========================
+    // PAGINATED SCANS LIST
+    // =========================
+
+    const paginatedScans = scansRaw
+      .slice(skip, skip + limit)
+      .map((scan) => ({
+        scanId: scan._id,
+        riskLevel: scan.riskLevel,
+        riskScore:
+          typeof scan.riskScore === "number"
+            ? scan.riskScore
+            : scan.aiResult?.confidence
+            ? Math.round(scan.aiResult.confidence * 100)
+            : 0,
+        confidence:
+          typeof scan.aiResult?.confidence === "number"
+            ? Math.round(scan.aiResult.confidence * 100)
+            : 0,
+        createdAt: scan.createdAt,
+      }));
+
+    // =========================
+    // HEALTH INSIGHTS
+    // =========================
+
+    let insightMessage = "";
+    let recommendationMessage = "";
+
+    if (avgRiskScore < 20) {
+      insightMessage =
+        "Your risk scores have been consistently low over the past 6 months. This is excellent!";
+      recommendationMessage =
+        "Schedule your next screening in 6 months to maintain continuous monitoring.";
+    } else if (avgRiskScore < 50) {
+      insightMessage =
+        "Your risk levels are moderate. Regular monitoring is recommended.";
+      recommendationMessage =
+        "Consider a follow-up scan within the next 3 months.";
+    } else {
+      insightMessage =
+        "Your recent scans indicate elevated risk levels.";
+      recommendationMessage =
+        "Please consult a specialist as soon as possible.";
+    }
 
     return {
-      scans,
+      summary: {
+        totalScans,
+        avgRiskScore,
+        lowRiskScans,
+        avgConfidence,
+      },
+      riskTrend,
+      scans: paginatedScans,
+      healthInsights: {
+        message: insightMessage,
+        recommendation: recommendationMessage,
+      },
       pagination: {
         total: totalScans,
         page,

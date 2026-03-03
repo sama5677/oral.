@@ -15,18 +15,31 @@ import {
 const router = express.Router();
 
 // -------------------- Multer Configuration --------------------
-const storage = multer.memoryStorage(); // store files in memory
-const upload = multer({
-  storage,
-  fileFilter: (req, file, cb) => {
-    // accept only image files
-    if (file.mimetype.startsWith("image/")) cb(null, true);
-    else cb(new Error("Only image files are allowed"), false);
+import path from "path";
+import fs from "fs";
+
+const uploadPath = path.join("uploads");
+
+if (!fs.existsSync(uploadPath)) {
+  fs.mkdirSync(uploadPath);
+}
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    cb(null, "uploads/");
   },
-  limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB max
+  filename: (req, file, cb) => {
+    const uniqueName =
+      Date.now() +
+      "-" +
+      Math.round(Math.random() * 1e9) +
+      path.extname(file.originalname);
+
+    cb(null, uniqueName);
   },
 });
+
+const upload = multer({ storage });
 
 // -------------------- Apply Middlewares --------------------
 router.use(requireDb);
