@@ -19,7 +19,6 @@ export const signUpService = async (req, res) => {
     licenseUploads,
   } = req.body;
 
-  // Prevent admin registration
   if (role === "admin") {
     return res.status(403).json({
       message:
@@ -36,7 +35,6 @@ export const signUpService = async (req, res) => {
     return res.status(409).json({ message: "Email already exists" });
   }
 
-  // Doctor must upload license
   if (role === "doctor" && (!licenseUploads || licenseUploads.length === 0)) {
     return res.status(400).json({
       message: "Doctors must provide at least one license upload",
@@ -45,74 +43,65 @@ export const signUpService = async (req, res) => {
 
   const hashedPassword = hashSync(password, +process.env.SALT);
 
-  /* ================= EMAIL VERIFICATION ================= */
-  const emailToken = jwt.sign({ email }, process.env.JWT_SECRET, {
-    expiresIn: "30d",
-  });
-
-  const confirmEmailLink = `${req.protocol}://${req.headers.host}/auth/verify/${encodeURIComponent(
-    emailToken
-  )}`;
-
-  const emailBody = emailTemplate({
-    subject: "Verify your email",
-    confirmEmailLink,
-    message: "Please verify your email to activate your account.",
-  });
+  /* ===== OTP ===== */
+  const otp = Math.floor(1000 + Math.random() * 9000);
+  const hashedOtp = hashSync(otp.toString(), +process.env.SALT);
 
   emitter.emit("sendEmail", {
     to: email,
     subject: "Verify your email",
-    html: emailBody,
+    html: `<p>Your verification OTP is: <b>${otp}</b></p>`,
   });
 
-  /* ================= CREATE USER ================= */
   const userPayload = {
     email,
     password: hashedPassword,
     role,
+    otp: hashedOtp,
+    otpExpiry: Date.now() + 10 * 60 * 1000,
+    isEmailVerified: false,
   };
 
   if (fullName) userPayload.fullName = fullName;
-  if (role === "doctor") {
-    userPayload.licenseUploads = licenseUploads;
-  }
+  if (role === "doctor") userPayload.licenseUploads = licenseUploads;
 
   const user = await User.create(userPayload);
 
   return res.status(201).json({
-    message: "User created successfully",
+    message: "User created successfully, check your email for OTP",
     user,
   });
 };
 
 /* ========================= VERIFY EMAIL ========================= */
 export const verifyEmailService = async (req, res) => {
-  const { emailToken } = req.params;
+  const { email, otp } = req.body;
 
-  let decodedData;
-  try {
-    decodedData = jwt.verify(
-      decodeURIComponent(emailToken),
-      process.env.JWT_SECRET
-    );
-  } catch (err) {
-    return res.status(401).json({
-      message: "Invalid or expired verification token",
-    });
-  }
-
-  const user = await User.findOneAndUpdate(
-    { email: decodedData.email },
-    { isEmailVerified: true },
-    { new: true }
-  );
+  const user = await User.findOne({ email });
 
   if (!user) {
     return res.status(404).json({ message: "User not found" });
   }
 
-  return res.status(200).json({ message: "User verified", user });
+  if (!user.otp || user.otpExpiry < Date.now()) {
+    return res.status(400).json({ message: "OTP expired or not found" });
+  }
+
+  const isOtpMatch = compareSync(otp, user.otp);
+
+  if (!isOtpMatch) {
+    return res.status(400).json({ message: "Invalid OTP" });
+  }
+
+  user.isEmailVerified = true;
+  user.otp = undefined;
+  user.otpExpiry = undefined;
+
+  await user.save();
+
+  return res.status(200).json({
+    message: "Email verified successfully",
+  });
 };
 
 /* ========================= SIGN IN ========================= */
@@ -148,6 +137,11 @@ export const signInService = async (req, res) => {
   if (!user) {
     return res.status(404).json({ message: "Invalid email or password" });
   }
+  if (!user.isEmailVerified) {
+  return res.status(403).json({
+    message: "Please verify your email first",
+  });
+}
 
   const isPasswordMatch = compareSync(password, user.password);
   if (!isPasswordMatch) {

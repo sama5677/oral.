@@ -40,7 +40,7 @@ authController.post(
 
 authController.post('/signIn', requireDb, errorHandler( validationMiddleware(signInSchema) ), errorHandler( signInService ))
 
-authController.get('/verify/:emailToken', requireDb, errorHandler( verifyEmailService ))
+authController.post('/verify', requireDb, errorHandler(verifyEmailService))
 
 authController.get('/refreshToken', requireDb, errorHandler( refreshTokenService ))
 

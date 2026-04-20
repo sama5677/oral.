@@ -7,7 +7,7 @@ import axios from "axios";
 import FormData from "form-data";
 import fs from "fs";
 
-const FASTAPI_SERVICE_URL = process.env.FASTAPI_SERVICE_URL || "http://localhost:8000";
+const FASTAPI_SERVICE_URL = process.env.FASTAPI_SERVICE_URL || "http://localhost:7000";
 
 // Helper: call FastAPI /predict with multipart/form-data
 const callFastAPIPredictService = async (imageFile, userAnswers) => {
