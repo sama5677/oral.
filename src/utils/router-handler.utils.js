@@ -11,8 +11,10 @@ import chatRoutes from "../Modules/Chat/chat.routes.js";
 import adminRoutes from "../Modules/Admin/admin.routes.js";
 import dashboardRoutes from "../Modules/PatientDashboard/dashboard.routes.js";
 import doctorRoutes from "../Modules/Doctor/doctor.routes.js";
+import reportRoutes from "../Modules/Reports/report.routes.js";
 import mongoose from "mongoose";
 import { attachDbStatus } from "../Middleware/db.middleware.js";
+
 
 
 const routerHandler = (app) => {
@@ -39,6 +41,7 @@ const routerHandler = (app) => {
     app.use('/api/v1/admin', adminRoutes);
     app.use('/api/v1/patient', dashboardRoutes);
     app.use('/api/v1/doctor', doctorRoutes);
+    app.use('/api/v1/reports', reportRoutes);
     // Also mount dashboard routes at /api/v1 so clients can call endpoints like /api/v1/scans
     app.use('/api/v1', dashboardRoutes);
     app.use(globalErrorHandler);

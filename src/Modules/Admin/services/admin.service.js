@@ -1,4 +1,5 @@
 import User from "../../../DB/models/users.model.js";
+import PDFDocument from "pdfkit";
 
 /**
  * Get all doctors with pending approval status
@@ -245,5 +246,95 @@ export const rejectDoctorService = async (req, res) => {
       message: "Error rejecting doctor",
       error: error.message,
     });
+  }
+};
+
+/**
+ * Download doctor data as PDF
+ */
+export const downloadDoctorDataService = async (req, res) => {
+  try {
+
+    const { doctorId } = req.params;
+
+    const doctor = await User.findById(doctorId)
+      .select("-password -otp -__v");
+
+    if (!doctor) {
+      return res.status(404).json({
+        success: false,
+        message: "Doctor not found",
+      });
+    }
+
+    const doc = new PDFDocument();
+
+    // Headers
+    res.setHeader("Content-Type", "application/pdf");
+
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename=doctor-${doctor._id}.pdf`
+    );
+
+    // Pipe PDF to response
+    doc.pipe(res);
+
+    // PDF Content
+doc.fontSize(20).text("Doctor Information", {
+  align: "center",
+});
+
+doc.moveDown();
+
+doc.fontSize(14).text(`Full Name: ${doctor.fullName || "N/A"}`);
+doc.text(`Email: ${doctor.email || "N/A"}`);
+doc.text(`Phone: ${doctor.phone || "N/A"}`);
+doc.text(`Role: ${doctor.role || "N/A"}`);
+doc.text(`Status: ${doctor.status || "N/A"}`);
+
+doc.moveDown();
+
+doc.text(`Specialization: ${doctor.specialization || "N/A"}`);
+doc.text(`Medical License Number: ${doctor.medicalLicenseNumber || "N/A"}`);
+doc.text(`Hospital: ${doctor.hospital || "N/A"}`);
+doc.text(`Years Of Experience: ${doctor.yearsOfExperience || 0}`);
+doc.text(`Consultation Fee: ${doctor.consultationFee || 0}`);
+
+doc.moveDown();
+
+doc.text(`Bio: ${doctor.bio || "N/A"}`);
+
+doc.moveDown();
+
+doc.text("License Uploads:");
+
+if (doctor.licenseUploads.length > 0) {
+
+  doctor.licenseUploads.forEach((file, index) => {
+    doc.text(`${index + 1}. ${file}`);
+  });
+
+} else {
+
+  doc.text("No uploads available");
+
+}
+
+doc.moveDown();
+
+doc.text(`Created At: ${doctor.createdAt}`);
+
+    // Finish PDF
+    doc.end();
+
+  } catch (error) {
+
+    return res.status(500).json({
+      success: false,
+      message: "Error downloading doctor data",
+      error: error.message,
+    });
+
   }
 };

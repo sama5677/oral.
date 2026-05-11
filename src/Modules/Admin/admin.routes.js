@@ -7,6 +7,7 @@ import {
   getDoctorDetails,
   approveDoctor,
   rejectDoctor,
+  downloadDoctorData,
 } from "./admin.controller.js";
 
 const router = express.Router();
@@ -53,6 +54,15 @@ router.post(
   authenticationMiddleware(),
   roleCheck(["admin"]),
   rejectDoctor
+);
+
+
+// Download doctor data PDF
+router.get(
+  "/doctors/:doctorId/download",
+  authenticationMiddleware(),
+  roleCheck(["admin"]),
+  downloadDoctorData
 );
 
 export default router;

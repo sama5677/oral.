@@ -4,6 +4,7 @@ import {
   rejectDoctorService,
   getAllDoctorsService,
   getDoctorDetailsService,
+  downloadDoctorDataService,
 } from "./services/admin.service.js";
 
 export const getPendingDoctors = async (req, res) => {
@@ -43,5 +44,20 @@ export const rejectDoctor = async (req, res) => {
     await rejectDoctorService(req, res);
   } catch (error) {
     res.status(500).json({ message: "Error rejecting doctor", error: error.message });
+  }
+};
+
+export const downloadDoctorData = async (req, res) => {
+  try {
+
+    await downloadDoctorDataService(req, res);
+
+  } catch (error) {
+
+    res.status(500).json({
+      message: "Error downloading doctor data",
+      error: error.message,
+    });
+
   }
 };
